@@ -106,7 +106,10 @@ func (p *Planner) build(expr parser.Expr, mode executionMode) (*Plan, error) {
 		return nil, err
 	}
 
-	preprocess(expr)
+	expr, err := preprocess(expr, mode)
+	if err != nil {
+		return nil, err
+	}
 
 	annotated, err := annotate(expr, p.labels, p.labelNames)
 	if err != nil {
