@@ -834,8 +834,8 @@ func TestPlanRange(t *testing.T) {
 			wantLocal: `rate(sum({__partition_idx__="0"})[5m:1m] @ 1600000000.000)`,
 			wantPartitions: []PartitionDescription{
 				{
-					Expr:           `count by (env) (foo)[10m:1m] @ 1600000000.000`,
-					DownstreamExpr: `count(foo)[10m:1m] @ 1600000000.000`,
+					Expr:           `count by (env) (foo)[5m:1m] @ 1600000000.000`,
+					DownstreamExpr: `count(foo)[5m:1m] @ 1600000000.000`,
 					Downstreams:    downstreams,
 					IsRange:        false,
 					Time:           end,
@@ -848,8 +848,8 @@ func TestPlanRange(t *testing.T) {
 			wantLocal: `rate(sum({__partition_idx__="0"})[5m:1m] @ 100.000)`,
 			wantPartitions: []PartitionDescription{
 				{
-					Expr:           `count by (env) (foo)[10m:1m] @ 100.000`,
-					DownstreamExpr: `count(foo)[10m:1m] @ 100.000`,
+					Expr:           `count by (env) (foo)[5m:1m] @ 100.000`,
+					DownstreamExpr: `count(foo)[5m:1m] @ 100.000`,
 					Downstreams:    downstreams,
 					IsRange:        false,
 					Time:           end,
@@ -862,8 +862,8 @@ func TestPlanRange(t *testing.T) {
 			wantLocal: `rate(sum({__partition_idx__="0"})[5m:1m] @ 400.000)`,
 			wantPartitions: []PartitionDescription{
 				{
-					Expr:           `count by (env) (foo)[10m:1m] @ 400.000`,
-					DownstreamExpr: `count(foo)[10m:1m] @ 400.000`,
+					Expr:           `count by (env) (foo)[5m:1m] @ 400.000`,
+					DownstreamExpr: `count(foo)[5m:1m] @ 400.000`,
 					Downstreams:    downstreams,
 					IsRange:        false,
 					Time:           end,
@@ -974,8 +974,22 @@ func TestPlanRange(t *testing.T) {
 			wantLocal: `max_over_time(rate(sum({__partition_idx__="0"})[5m:1m])[1h:1m] @ 100.000)`,
 			wantPartitions: []PartitionDescription{
 				{
-					Expr:           `count by (env) (foo)[1h10m:1m] @ 100.000`,
-					DownstreamExpr: `count(foo)[1h10m:1m] @ 100.000`,
+					Expr:           `count by (env) (foo)[1h5m:1m] @ 100.000`,
+					DownstreamExpr: `count(foo)[1h5m:1m] @ 100.000`,
+					Downstreams:    downstreams,
+					IsRange:        false,
+					Time:           end,
+				},
+			},
+		},
+		{
+			name:      "pinned inner subquery is not widened by an unpinned outer subquery",
+			input:     `max_over_time(rate(count(foo)[5m:] @ 100)[1h:])`,
+			wantLocal: `max_over_time(rate(sum({__partition_idx__="0"})[5m:1m] @ 100.000)[1h:1m])`,
+			wantPartitions: []PartitionDescription{
+				{
+					Expr:           `count by (env) (foo)[5m:1m] @ 100.000`,
+					DownstreamExpr: `count(foo)[5m:1m] @ 100.000`,
 					Downstreams:    downstreams,
 					IsRange:        false,
 					Time:           end,

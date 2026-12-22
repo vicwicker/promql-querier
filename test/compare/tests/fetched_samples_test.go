@@ -25,6 +25,8 @@ func TestPinnedRangeQueryFetchesSingleEvaluation(t *testing.T) {
 	pinned := []string{
 		`sum(container_memory_working_set_bytes @ start())`,
 		`max_over_time(sum(rate(container_cpu_usage_seconds_total[5m] @ start()))[1h:])`,
+		`rate(count(container_cpu_usage_seconds_total)[5m:] @ start())`,
+		`max_over_time(rate(count(container_cpu_usage_seconds_total)[5m:] @ start())[1h:])`,
 	}
 	for _, query := range pinned {
 		t.Run(query, func(t *testing.T) {

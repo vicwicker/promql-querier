@@ -183,8 +183,11 @@ func (an *annotatedNode) pushDown(idx int, labelNames labels.LabelNames, mode ex
 
 		// Downstreams will not accept a range selector against the /api/v1/query_range endpoints,
 		// we rewire it as an instant subquery spanning for the time range.
+		// A pinned window does not move between steps, so it needs no widening.
 		if mode.isRange {
-			outerRange += mode.end.Sub(mode.start)
+			if an.outerModifiers.timestamp == nil {
+				outerRange += mode.end.Sub(mode.start)
+			}
 			mode = executionMode{isRange: false, ts: mode.end}
 		}
 
@@ -389,9 +392,11 @@ func (a *annotator) annotate(expr *parser.Expr, outerModifiers *modifiers) *anno
 }
 
 // combineSubqueryModifiers returns the modifiers that a node inside the
-// subquery e is evaluated with. An unpinned subquery is evaluated at every
-// point of the enclosing subquery, so it adds its range and offset to the
-// enclosing ones and takes on their @ modifier.
+// subquery e is evaluated with. A pinned subquery reads the same window at
+// every point of the enclosing subquery, so the enclosing modifiers do not
+// matter. An unpinned subquery is evaluated at every point of the enclosing
+// subquery, so it adds its range and offset to the enclosing ones and takes
+// on their @ modifier.
 func combineSubqueryModifiers(e *parser.SubqueryExpr, outer *modifiers) modifiers {
 	subquery := modifiers{
 		rangeDur:   e.Range,
@@ -400,16 +405,14 @@ func combineSubqueryModifiers(e *parser.SubqueryExpr, outer *modifiers) modifier
 		timestamp:  e.Timestamp,
 		startOrEnd: e.StartOrEnd,
 	}
-	if outer == nil {
+	if outer == nil || e.Timestamp != nil {
 		return subquery
 	}
 
 	subquery.rangeDur += outer.rangeDur
-	if e.Timestamp == nil {
-		subquery.offset += outer.offset
-		subquery.timestamp = outer.timestamp
-		subquery.startOrEnd = outer.startOrEnd
-	}
+	subquery.offset += outer.offset
+	subquery.timestamp = outer.timestamp
+	subquery.startOrEnd = outer.startOrEnd
 	return subquery
 }
 

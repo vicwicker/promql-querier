@@ -48,6 +48,7 @@ func TestRangeQueries(t *testing.T) {
 		{name: "pinned subquery body", query: `max_over_time((container_memory_working_set_bytes @ start())[30m:])`},
 		{name: "offset on an outer subquery reaches the pushed down inner subquery", query: `max_over_time(rate(count(container_cpu_usage_seconds_total)[5m:])[1h:] offset 1d)`},
 		{name: "@ on an outer subquery reaches the pushed down inner subquery", query: `max_over_time(rate(count(container_cpu_usage_seconds_total)[5m:])[1h:] @ start() offset 2h)`},
+		{name: "pinned inner subquery inside an unpinned outer subquery", query: `max_over_time(rate(count(container_cpu_usage_seconds_total)[5m:] @ start())[1h:])`},
 	}
 
 	for _, tc := range queries {
