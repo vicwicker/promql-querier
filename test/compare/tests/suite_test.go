@@ -27,10 +27,17 @@ import (
 	"github.com/gardener/promql-querier/test/compare"
 )
 
+// limitedMaxFetchedSamples is the fetched samples limit of the limited
+// querier. It is far below what a range query fetches per step, and far
+// above what a pinned query fetches with a single evaluation.
+const limitedMaxFetchedSamples = 100
+
 type suite struct {
-	comparator    *compare.Compare
-	promqlQuerier *httptest.Server
-	harness       *harness.Harness
+	comparator           *compare.Compare
+	promqlQuerier        *httptest.Server
+	limitedPromqlQuerier *httptest.Server
+	limitedQuerier       promv1.API
+	harness              *harness.Harness
 }
 
 var s *suite
@@ -104,6 +111,18 @@ func setup() (*suite, error) {
 	srv := server.New(slog.Default(), processor, metadata, config)
 	s.promqlQuerier = httptest.NewServer(srv.Handler())
 
+	limitedProcessorOpts := fanout.ProcessorDefaultOpts()
+	limitedProcessorOpts.QueryMaxFetchedSamples = limitedMaxFetchedSamples
+	limitedProcessor := fanout.NewProcessor(slog.Default(), promql.NewEngine(engineOpts), planner, downstreams, limitedProcessorOpts)
+	limitedSrv := server.New(slog.Default(), limitedProcessor, metadata, config)
+	s.limitedPromqlQuerier = httptest.NewServer(limitedSrv.Handler())
+
+	limitedClient, err := api.NewClient(api.Config{Address: s.limitedPromqlQuerier.URL})
+	if err != nil {
+		return s, fmt.Errorf("create limited promql-querier api client: %w", err)
+	}
+	s.limitedQuerier = promv1.NewAPI(limitedClient)
+
 	promqlQuerierClient, err := api.NewClient(api.Config{Address: s.promqlQuerier.URL})
 	if err != nil {
 		return s, fmt.Errorf("create promql-querier api client: %w", err)
@@ -122,6 +141,9 @@ func setup() (*suite, error) {
 func (s *suite) teardown() {
 	if s.promqlQuerier != nil {
 		s.promqlQuerier.Close()
+	}
+	if s.limitedPromqlQuerier != nil {
+		s.limitedPromqlQuerier.Close()
 	}
 	if s.harness != nil {
 		s.harness.Stop()

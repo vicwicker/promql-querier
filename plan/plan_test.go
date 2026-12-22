@@ -873,11 +873,11 @@ func TestPlanRange(t *testing.T) {
 		{
 			name:      "@ start() nested inside a subquery resolves to the absolute range start",
 			input:     `rate(count(foo @ start())[5m:])`,
-			wantLocal: `rate(sum({__partition_idx__="0"})[5m:1m])`,
+			wantLocal: `rate(sum({__partition_idx__="0"} @ 400.000)[5m:1m])`,
 			wantPartitions: []PartitionDescription{
 				{
-					Expr:           `count by (env) (foo @ 100.000)[10m:1m]`,
-					DownstreamExpr: `count(foo @ 100.000)[10m:1m]`,
+					Expr:           `count by (env) (foo @ 100.000)`,
+					DownstreamExpr: `count(foo @ 100.000)`,
 					Downstreams:    downstreams,
 					IsRange:        false,
 					Time:           end,
@@ -887,11 +887,11 @@ func TestPlanRange(t *testing.T) {
 		{
 			name:      "@ end() nested inside a subquery resolves to the absolute range end",
 			input:     `rate(count(foo @ end())[5m:])`,
-			wantLocal: `rate(sum({__partition_idx__="0"})[5m:1m])`,
+			wantLocal: `rate(sum({__partition_idx__="0"} @ 400.000)[5m:1m])`,
 			wantPartitions: []PartitionDescription{
 				{
-					Expr:           `count by (env) (foo @ 400.000)[10m:1m]`,
-					DownstreamExpr: `count(foo @ 400.000)[10m:1m]`,
+					Expr:           `count by (env) (foo @ 400.000)`,
+					DownstreamExpr: `count(foo @ 400.000)`,
 					Downstreams:    downstreams,
 					IsRange:        false,
 					Time:           end,
@@ -951,6 +951,71 @@ func TestPlanRange(t *testing.T) {
 					Downstreams:    downstreams,
 					IsRange:        false,
 					Time:           end,
+				},
+			},
+		},
+		{
+			name:      "pinned aggregation is fetched once and pinned locally",
+			input:     `sum(foo @ 100)`,
+			wantLocal: `sum({__partition_idx__="0"} @ 400.000)`,
+			wantPartitions: []PartitionDescription{
+				{
+					Expr:           `sum by (env) (foo @ 100.000)`,
+					DownstreamExpr: `sum(foo @ 100.000)`,
+					Downstreams:    downstreams,
+					IsRange:        false,
+					Time:           end,
+				},
+			},
+		},
+		{
+			name:      "pinned function under an unpinned subquery is not widened by the subquery",
+			input:     `max_over_time(sum(rate(foo[5m] @ 100))[1h:])`,
+			wantLocal: `max_over_time(sum({__partition_idx__="0"} @ 400.000)[1h:1m])`,
+			wantPartitions: []PartitionDescription{
+				{
+					Expr:           `sum by (env) (rate(foo[5m] @ 100.000))`,
+					DownstreamExpr: `sum(rate(foo[5m] @ 100.000))`,
+					Downstreams:    downstreams,
+					IsRange:        false,
+					Time:           end,
+				},
+			},
+		},
+		{
+			name:      "pinned selector under absent is fetched once and pinned locally",
+			input:     `absent(foo @ 100)`,
+			wantLocal: `label_replace(absent({__partition_idx__="0"} @ 400.000), "__partition_idx__", "", "", "")`,
+			wantPartitions: []PartitionDescription{
+				{
+					Expr:           `group by (env) (foo @ 100.000)`,
+					DownstreamExpr: `group(foo @ 100.000)`,
+					Downstreams:    downstreams,
+					IsRange:        false,
+					Time:           end,
+				},
+			},
+		},
+		{
+			name:      "only the pinned side of a binary expression is fetched once",
+			input:     `count(foo @ 400) - count(foo)`,
+			wantLocal: `sum({__partition_idx__="0"} @ 400.000) - sum({__partition_idx__="1"})`,
+			wantPartitions: []PartitionDescription{
+				{
+					Expr:           `count by (env) (foo @ 400.000)`,
+					DownstreamExpr: `count(foo @ 400.000)`,
+					Downstreams:    downstreams,
+					IsRange:        false,
+					Time:           end,
+				},
+				{
+					Expr:           `count by (env) (foo)`,
+					DownstreamExpr: `count(foo)`,
+					Downstreams:    downstreams,
+					IsRange:        true,
+					Start:          start,
+					End:            end,
+					Step:           step,
 				},
 			},
 		},

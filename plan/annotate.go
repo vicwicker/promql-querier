@@ -114,11 +114,18 @@ func annotate(expr parser.Expr, labelSets map[string]labels.LabelSet, labelNames
 
 func partition(annotatedNode *annotatedNode, labelNames labels.LabelNames, mode executionMode) (parser.Expr, []Partition) {
 	var partitions []Partition
-	annotatedNode.collectPartitions(&partitions, labelNames, mode)
+	annotatedNode.collectPartitions(&partitions, labelNames, mode, false)
 	return *annotatedNode.expr, partitions
 }
 
-func (an *annotatedNode) collectPartitions(partitions *[]Partition, labelNames labels.LabelNames, mode executionMode) {
+// collectPartitions tracks whether the current node is pinned, meaning
+// Prometheus evaluates it only once because it sits inside a
+// StepInvariantExpr with no subquery in between.
+func (an *annotatedNode) collectPartitions(partitions *[]Partition, labelNames labels.LabelNames, mode executionMode, pinned bool) {
+	if _, ok := (*an.expr).(*parser.StepInvariantExpr); ok {
+		pinned = true
+	}
+
 	if an.isPushDown() {
 		if _, ok := (*an.expr).(*parser.BinaryExpr); ok {
 			if len(an.downstreams) == 0 {
@@ -128,7 +135,7 @@ func (an *annotatedNode) collectPartitions(partitions *[]Partition, labelNames l
 		}
 
 		idx := len(*partitions)
-		partition, syntheticSelector := an.pushDown(idx, labelNames, mode)
+		partition, syntheticSelector := an.pushDown(idx, labelNames, mode, pinned)
 		*partitions = append(*partitions, partition)
 		*an.expr = syntheticSelector
 		return
@@ -137,8 +144,9 @@ func (an *annotatedNode) collectPartitions(partitions *[]Partition, labelNames l
 	c, ok := (*an.expr).(*parser.Call)
 	isAbsent := ok && isAbsentCall(c)
 
+	_, isSubquery := (*an.expr).(*parser.SubqueryExpr)
 	for _, child := range an.children {
-		child.collectPartitions(partitions, labelNames, mode)
+		child.collectPartitions(partitions, labelNames, mode, pinned && !isSubquery)
 	}
 
 	if isAbsent {
@@ -164,7 +172,11 @@ func isAbsentCall(c *parser.Call) bool {
 	return c.Func.Name == "absent" || c.Func.Name == "absent_over_time"
 }
 
-func (an *annotatedNode) pushDown(idx int, labelNames labels.LabelNames, mode executionMode) (Partition, parser.Expr) {
+func (an *annotatedNode) pushDown(idx int, labelNames labels.LabelNames, mode executionMode, pinned bool) (Partition, parser.Expr) {
+	if pinned && mode.isRange && !keepsModifiersLocally(*an.expr) {
+		return an.pushDownPinned(idx, labelNames, mode.end)
+	}
+
 	expr := *an.expr
 	if an.outerModifiers != nil {
 		outerRange := an.outerModifiers.rangeDur
@@ -206,6 +218,35 @@ func (an *annotatedNode) pushDown(idx int, labelNames labels.LabelNames, mode ex
 	}
 
 	return partition, syntheticSelector
+}
+
+// pushDownPinned pushes down a node that Prometheus evaluates only once
+// within a range query. It is fetched with a single instant query at ts,
+// and its local replacement is pinned to ts, so that the local engine
+// also evaluates it once and reads exactly the one sample per series.
+func (an *annotatedNode) pushDownPinned(idx int, labelNames labels.LabelNames, ts time.Time) (Partition, parser.Expr) {
+	expr := *an.expr
+	partition := Partition{
+		expr:           expr,
+		downstreamExpr: stripLabels(expr, labelNames),
+		downstreams:    an.downstreams,
+		executionMode:  executionMode{isRange: false, ts: ts},
+	}
+
+	tsMs := ts.UnixMilli()
+	syntheticSelector := newSyntheticSelector(expr, idx).(*parser.VectorSelector)
+	syntheticSelector.Timestamp = &tsMs
+	return partition, syntheticSelector
+}
+
+// keepsModifiersLocally reports whether the local replacement of a
+// pushed-down node keeps its @ and offset modifiers.
+func keepsModifiersLocally(expr parser.Expr) bool {
+	switch expr.(type) {
+	case *parser.MatrixSelector, *parser.SubqueryExpr:
+		return true
+	}
+	return false
 }
 
 // newSyntheticSelector builds a synthetic selector for the given partition index.

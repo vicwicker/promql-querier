@@ -41,6 +41,11 @@ func TestRangeQueries(t *testing.T) {
 		{name: "step in matrix range inside pushed down subquery", query: `max_over_time(sum(rate(container_cpu_usage_seconds_total[step()*3]))[5m:1m])`},
 		{name: "step in subquery range of pushed down subquery", query: `max_over_time(sum(container_memory_working_set_bytes)[step()*3:])`},
 		{name: "step in subquery step of pushed down subquery", query: `max_over_time(sum(container_memory_working_set_bytes)[10m:step()])`},
+		{name: "pinned aggregation", query: `sum(container_memory_working_set_bytes @ start())`},
+		{name: "pinned function under an unpinned subquery", query: `max_over_time(sum(rate(container_cpu_usage_seconds_total[5m] @ start()))[1h:])`},
+		{name: "absent of a pinned selector", query: `absent(nonexistent_metric @ start())`},
+		{name: "pinned and unpinned sides of a binary expression", query: `count(container_memory_working_set_bytes @ end()) - count(container_memory_working_set_bytes)`},
+		{name: "pinned subquery body", query: `max_over_time((container_memory_working_set_bytes @ start())[30m:])`},
 	}
 
 	for _, tc := range queries {
