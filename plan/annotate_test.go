@@ -6,6 +6,7 @@ package plan
 import (
 	"testing"
 
+	"github.com/prometheus/prometheus/promql/parser"
 	"github.com/stretchr/testify/require"
 
 	"github.com/gardener/promql-querier/labels"
@@ -187,4 +188,20 @@ func TestResolveDownstreams(t *testing.T) {
 			}
 		})
 	}
+}
+
+// unknownExpr is an expression type the annotator does not know.
+type unknownExpr struct {
+	*parser.NumberLiteral
+}
+
+func TestAnnotateRejectsUnknownNode(t *testing.T) {
+	expr := &parser.BinaryExpr{
+		Op:  parser.ADD,
+		LHS: unknownExpr{&parser.NumberLiteral{Val: 1}},
+		RHS: &parser.VectorSelector{Name: "up"},
+	}
+
+	_, err := annotate(expr, nil, labels.NewLabelNames("env"))
+	require.EqualError(t, err, "unsupported query node type plan.unknownExpr")
 }
