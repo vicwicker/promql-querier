@@ -5,7 +5,10 @@
 
 package compare_test
 
-import "testing"
+import (
+	"fmt"
+	"testing"
+)
 
 func TestRangeQueries(t *testing.T) {
 	var (
@@ -37,6 +40,9 @@ func TestRangeQueries(t *testing.T) {
 		{name: "step in matrix range inside pushed down subquery", query: `max_over_time(sum(rate(container_cpu_usage_seconds_total[step()*3]))[5m:1m])`},
 		{name: "step in subquery range of pushed down subquery", query: `max_over_time(sum(container_memory_working_set_bytes)[step()*3:])`},
 		{name: "step in subquery step of pushed down subquery", query: `max_over_time(sum(container_memory_working_set_bytes)[10m:step()])`},
+		{name: "offset on an outer subquery reaches the inner subquery", query: `max_over_time(rate(count(container_cpu_usage_seconds_total)[5m:])[1h:] offset 1d)`},
+		{name: "offsets on inner and outer subqueries add up", query: `max_over_time(rate(count(container_cpu_usage_seconds_total)[5m:] offset 1h)[1h:] offset 1d)`},
+		{name: "pinned inner subquery ignores the offset of the outer subquery", query: `max_over_time(rate(count(container_cpu_usage_seconds_total)[5m:] @ start())[1h:] offset 1d)`},
 	}
 
 	for _, tc := range queries {
@@ -44,4 +50,23 @@ func TestRangeQueries(t *testing.T) {
 			s.comparator.CompareQueryRange(t, tc.query, start, end, step)
 		})
 	}
+}
+
+// TestRangeQueryOuterSubqueryPinnedBeforeRange pins the outer subquery
+// before the queried range, so that widening the pushed down inner
+// subquery by the range of the query cannot cover the pinned window.
+func TestRangeQueryOuterSubqueryPinnedBeforeRange(t *testing.T) {
+	var (
+		tenHoursMs    int64 = 10 * 60 * 60 * 1000
+		twelveHoursMs int64 = 12 * 60 * 60 * 1000
+
+		start = s.harness.EvalTimeMs - tenHoursMs
+		end   = s.harness.EvalTimeMs
+		step  = 100
+
+		pinned = (end - twelveHoursMs) / 1000
+	)
+
+	query := fmt.Sprintf(`max_over_time(rate(count(container_cpu_usage_seconds_total)[5m:])[1h:] @ %d)`, pinned)
+	s.comparator.CompareQueryRange(t, query, start, end, step)
 }
