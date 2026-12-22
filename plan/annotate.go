@@ -323,7 +323,7 @@ func (a *annotator) annotate(expr *parser.Expr, outerModifiers *modifiers) *anno
 	case *parser.SubqueryExpr:
 		// Build a fresh modifiers for the inner subquery and combine it with outer subquery
 		// modifiers if there are any.
-		subquery := modifiers{
+		innerModifiers := modifiers{
 			rangeDur:   e.Range,
 			step:       e.Step,
 			offset:     e.OriginalOffset,
@@ -331,10 +331,10 @@ func (a *annotator) annotate(expr *parser.Expr, outerModifiers *modifiers) *anno
 			startOrEnd: e.StartOrEnd,
 		}
 		if outerModifiers != nil {
-			subquery.rangeDur += outerModifiers.rangeDur
+			innerModifiers.rangeDur += outerModifiers.rangeDur
 		}
 
-		inner := a.annotate(&e.Expr, &subquery)
+		inner := a.annotate(&e.Expr, &innerModifiers)
 		ann := annotation{
 			eligibility:    inner.eligibility,
 			downstreams:    inner.downstreams,
