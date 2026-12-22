@@ -46,6 +46,8 @@ func TestRangeQueries(t *testing.T) {
 		{name: "absent of a pinned selector", query: `absent(nonexistent_metric @ start())`},
 		{name: "pinned and unpinned sides of a binary expression", query: `count(container_memory_working_set_bytes @ end()) - count(container_memory_working_set_bytes)`},
 		{name: "pinned subquery body", query: `max_over_time((container_memory_working_set_bytes @ start())[30m:])`},
+		{name: "offset on an outer subquery reaches the pushed down inner subquery", query: `max_over_time(rate(count(container_cpu_usage_seconds_total)[5m:])[1h:] offset 1d)`},
+		{name: "@ on an outer subquery reaches the pushed down inner subquery", query: `max_over_time(rate(count(container_cpu_usage_seconds_total)[5m:])[1h:] @ start() offset 2h)`},
 	}
 
 	for _, tc := range queries {

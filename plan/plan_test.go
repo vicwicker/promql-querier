@@ -955,6 +955,34 @@ func TestPlanRange(t *testing.T) {
 			},
 		},
 		{
+			name:      "offset on an outer subquery reaches the pushed down inner subquery",
+			input:     `max_over_time(rate(count(foo)[5m:])[1h:] offset 1d)`,
+			wantLocal: `max_over_time(rate(sum({__partition_idx__="0"})[5m:1m])[1h:1m] offset 1d)`,
+			wantPartitions: []PartitionDescription{
+				{
+					Expr:           `count by (env) (foo)[1h10m:1m] offset 1d`,
+					DownstreamExpr: `count(foo)[1h10m:1m] offset 1d`,
+					Downstreams:    downstreams,
+					IsRange:        false,
+					Time:           end,
+				},
+			},
+		},
+		{
+			name:      "@ on an outer subquery reaches the pushed down inner subquery",
+			input:     `max_over_time(rate(count(foo)[5m:])[1h:] @ 100)`,
+			wantLocal: `max_over_time(rate(sum({__partition_idx__="0"})[5m:1m])[1h:1m] @ 100.000)`,
+			wantPartitions: []PartitionDescription{
+				{
+					Expr:           `count by (env) (foo)[1h10m:1m] @ 100.000`,
+					DownstreamExpr: `count(foo)[1h10m:1m] @ 100.000`,
+					Downstreams:    downstreams,
+					IsRange:        false,
+					Time:           end,
+				},
+			},
+		},
+		{
 			name:      "pinned aggregation is fetched once and pinned locally",
 			input:     `sum(foo @ 100)`,
 			wantLocal: `sum({__partition_idx__="0"} @ 400.000)`,

@@ -364,18 +364,7 @@ func (a *annotator) annotate(expr *parser.Expr, outerModifiers *modifiers) *anno
 		return &annotatedNode{annotation: ann, expr: expr, children: []*annotatedNode{inner}}
 
 	case *parser.SubqueryExpr:
-		// Build a fresh modifiers for the inner subquery and combine it with outer subquery
-		// modifiers if there are any.
-		subquery := modifiers{
-			rangeDur:   e.Range,
-			step:       e.Step,
-			offset:     e.OriginalOffset,
-			timestamp:  e.Timestamp,
-			startOrEnd: e.StartOrEnd,
-		}
-		if outerModifiers != nil {
-			subquery.rangeDur += outerModifiers.rangeDur
-		}
+		subquery := combineSubqueryModifiers(e, outerModifiers)
 
 		inner := a.annotate(&e.Expr, &subquery)
 		ann := annotation{
@@ -397,6 +386,31 @@ func (a *annotator) annotate(expr *parser.Expr, outerModifiers *modifiers) *anno
 	// returned node, keep working until the recorded error is returned.
 	a.fail(fmt.Errorf("unsupported query node type %T", *expr))
 	return &annotatedNode{expr: expr}
+}
+
+// combineSubqueryModifiers returns the modifiers that a node inside the
+// subquery e is evaluated with. An unpinned subquery is evaluated at every
+// point of the enclosing subquery, so it adds its range and offset to the
+// enclosing ones and takes on their @ modifier.
+func combineSubqueryModifiers(e *parser.SubqueryExpr, outer *modifiers) modifiers {
+	subquery := modifiers{
+		rangeDur:   e.Range,
+		step:       e.Step,
+		offset:     e.OriginalOffset,
+		timestamp:  e.Timestamp,
+		startOrEnd: e.StartOrEnd,
+	}
+	if outer == nil {
+		return subquery
+	}
+
+	subquery.rangeDur += outer.rangeDur
+	if e.Timestamp == nil {
+		subquery.offset += outer.offset
+		subquery.timestamp = outer.timestamp
+		subquery.startOrEnd = outer.startOrEnd
+	}
+	return subquery
 }
 
 func (a *annotator) annotateAggregation(expr *parser.Expr, aggExpr *parser.AggregateExpr, outerModifiers *modifiers) *annotatedNode {
