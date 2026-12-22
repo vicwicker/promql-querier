@@ -871,6 +871,62 @@ func TestPlanRange(t *testing.T) {
 			},
 		},
 		{
+			name:      "offset on an outer subquery reaches the inner subquery",
+			input:     `max_over_time(rate(count(foo)[5m:])[1h:] offset 1d)`,
+			wantLocal: `max_over_time(rate(sum({__partition_idx__="0"})[5m:1m])[1h:1m] offset 1d)`,
+			wantPartitions: []PartitionDescription{
+				{
+					Expr:           `count by (env) (foo)[1h10m:1m] offset 1d`,
+					DownstreamExpr: `count(foo)[1h10m:1m] offset 1d`,
+					Downstreams:    downstreams,
+					IsRange:        false,
+					Time:           end,
+				},
+			},
+		},
+		{
+			name:      "@ on an outer subquery reaches the inner subquery",
+			input:     `max_over_time(rate(count(foo)[5m:])[1h:] @ 50)`,
+			wantLocal: `max_over_time(rate(sum({__partition_idx__="0"})[5m:1m])[1h:1m] @ 50.000)`,
+			wantPartitions: []PartitionDescription{
+				{
+					Expr:           `count by (env) (foo)[1h10m:1m] @ 50.000`,
+					DownstreamExpr: `count(foo)[1h10m:1m] @ 50.000`,
+					Downstreams:    downstreams,
+					IsRange:        false,
+					Time:           end,
+				},
+			},
+		},
+		{
+			name:      "offsets on inner and outer subqueries add up",
+			input:     `max_over_time(rate(count(foo)[5m:] offset 1h)[1h:] offset 1d)`,
+			wantLocal: `max_over_time(rate(sum({__partition_idx__="0"})[5m:1m] offset 1h)[1h:1m] offset 1d)`,
+			wantPartitions: []PartitionDescription{
+				{
+					Expr:           `count by (env) (foo)[1h10m:1m] offset 1d1h`,
+					DownstreamExpr: `count(foo)[1h10m:1m] offset 1d1h`,
+					Downstreams:    downstreams,
+					IsRange:        false,
+					Time:           end,
+				},
+			},
+		},
+		{
+			name:      "pinned inner subquery ignores the offset of the outer subquery",
+			input:     `max_over_time(rate(count(foo)[5m:] @ 50)[1h:] offset 1d)`,
+			wantLocal: `max_over_time(rate(sum({__partition_idx__="0"})[5m:1m] @ 50.000)[1h:1m] offset 1d)`,
+			wantPartitions: []PartitionDescription{
+				{
+					Expr:           `count by (env) (foo)[1h10m:1m] @ 50.000`,
+					DownstreamExpr: `count(foo)[1h10m:1m] @ 50.000`,
+					Downstreams:    downstreams,
+					IsRange:        false,
+					Time:           end,
+				},
+			},
+		},
+		{
 			name:      "step() inside a subquery folds into the range step",
 			input:     `rate(count(foo - step())[5m:])`,
 			wantLocal: `rate(sum({__partition_idx__="0"})[5m:1m])`,

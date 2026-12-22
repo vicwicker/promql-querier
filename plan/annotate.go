@@ -332,6 +332,10 @@ func (a *annotator) annotate(expr *parser.Expr, outerModifiers *modifiers) *anno
 		}
 		if outerModifiers != nil {
 			innerModifiers.rangeDur += outerModifiers.rangeDur
+			if !isSubqueryPinned(e) {
+				innerModifiers.offset += outerModifiers.offset
+				innerModifiers.timestamp = outerModifiers.timestamp
+			}
 		}
 
 		inner := a.annotate(&e.Expr, &innerModifiers)
@@ -560,4 +564,9 @@ func resolveDownstreams(expr parser.Expr, labelSets map[string]labels.LabelSet) 
 
 	sort.Strings(result)
 	return result
+}
+
+func isSubqueryPinned(subquery *parser.SubqueryExpr) bool {
+	// The preprocessed expression resolves any StartOrEnd modifiers to Timestamp.
+	return subquery.Timestamp != nil
 }
